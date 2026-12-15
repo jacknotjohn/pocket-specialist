@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Protocol Library</title>
+<link rel="stylesheet" href="/shared.css">
+<style>
+header{background:#fff;border-bottom:1px solid var(--line);padding:10px 18px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header h1{font-size:17px}
+.layout{display:grid;grid-template-columns:270px minmax(0,1fr);min-height:calc(100vh - 50px)}
+@media (max-width:820px){.layout{grid-template-columns:1fr}}
+nav{border-right:1px solid var(--line);background:#fafbfd;padding:12px}
+nav button{display:block;width:100%;text-align:left;background:transparent;border:1px solid transparent;border-radius:8px;padding:9px 10px;margin-bottom:4px}
+nav button[aria-current="true"]{background:#fff;border-color:var(--accent-line);box-shadow:0 0 0 3px var(--accent-soft)}
+nav button b{display:block;font-size:13.5px}
+nav button span{font-size:12px;color:var(--muted)}
+main{padding:16px 22px 60px;min-width:0;max-width:980px}
+.phead{display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap;margin-bottom:6px}
+.phead h2{font-size:22px}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:12px 0 14px}
+.tabs button{background:transparent;border:1px solid transparent;border-bottom:none;border-radius:6px 6px 0 0;padding:6px 14px;font-size:13px;color:var(--muted)}
+.tabs button[aria-selected="true"]{background:#fff;border-color:var(--line);color:var(--fg);font-weight:600;margin-bottom:-1px}
+.sect{margin-bottom:14px}
+.sect h3{font-size:14px;margin-bottom:6px}
+.rule{font-family:var(--mono);font-size:11.5px;color:var(--muted);display:block;margin-top:2px;word-break:break-word}
+.params{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.param{border:1px solid var(--line);border-radius:8px;padding:9px 11px;background:#fff}
+.param label{display:block;font-size:12.5px;color:#2a3a4b;min-height:36px}
+.param .v{display:flex;align-items:baseline;gap:6px;margin-top:4px}
+.param input{width:90px;border:1px solid var(--line);border-radius:6px;padding:5px 8px;font-size:15px;font-weight:700}
+.param input.changed{border-color:var(--accent);background:var(--accent-soft)}
+.param .ro{font-size:18px;font-weight:700}
+textarea#src{width:100%;min-height:440px;font-family:var(--mono);font-size:12.5px;line-height:1.5;border:1px solid var(--line);border-radius:8px;padding:12px;tab-size:2;white-space:pre;overflow:auto}
+.savebar{display:grid;grid-template-columns:200px minmax(0,1fr) auto auto;gap:8px;align-items:end;margin-top:10px}
+@media (max-width:820px){.savebar{grid-template-columns:1fr}}
+.savebar label{display:grid;gap:3px;font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);font-weight:700}
+.savebar input{border:1px solid var(--line);border-radius:6px;padding:7px 9px;font-size:13px;text-transform:none;letter-spacing:0;font-weight:400}
+.ver{border:1px solid var(--line);border-radius:8px;background:#fff;margin-bottom:10px;overflow:hidden}
+.ver .vh{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:9px 12px}
+.ver .vh b{font-size:13.5px}
+.diff{border-top:1px solid var(--line-soft);font-family:var(--mono);font-size:12px;overflow:auto;max-height:340px}
+.diff div{padding:0 12px;white-space:pre}
+.diff .add{background:#e6f6ea;color:#125c2f}.diff .del{background:#fbe9e7;color:#8f1d16}.diff .hunk{background:#f1f3f8;color:var(--muted)}
+.source{font-size:12px;color:var(--muted);margin-top:4px}
+.sponsorline{font-size:13px;margin:6px 0;padding:7px 10px;border:1px solid var(--line);border-left:3px solid #1e7f47;border-radius:6px;background:#fbfdfb}
+</style>
+</head>
+<body>
+<header>
+  <h1>Protocol library</h1>
+  <span class="chip mute" id="commit"></span>
+  <span class="sp"></span>
+  <span class="small muted">Each protocol is a Markdown file. Every save is a version.</span>
+  <button class="btn danger sm" id="resetLib">Restore original protocols</button>
+</header>
+<div class="layout">
+  <nav id="nav" aria-label="Protocols"></nav>
+  <main id="main"></main>
+</div>
+
+<script src="/vendor/marked.js"></script>
+<script type="module">
+import { $, $$, esc, api, md, live, fmtDate, fmtDateTime, toast } from "/shared.js";
+
+const state = { list: [], id: null, tab: "Read", data: null, draft: null, history: null, feedback: [], viewCommit: null, errors: null };
+const getPref = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
+const setPref = (k, v) => { try { localStorage.setItem(k, v); } catch { /* storage unavailable */ } };
+
+async function loadList() {
+  const r = await api("/api/protocols");
+  state.list = r.protocols;
+  $("#commit").textContent = `Library at ${r.library_commit}`;
+  const wanted = location.hash.slice(1);
+  if (!state.id) state.id = state.list.some((p) => p.id === wanted) ? wanted : state.list[0]?.id;
+  $("#nav").innerHTML = state.list.map((p) => `<button data-id="${esc(p.id)}" aria-current="${p.id === state.id}">
+    <b>${esc(p.title ?? p.id)}</b><span>${p.invalid ? "Invalid file" : `v${esc(p.version)} · ${esc(p.revision.commit)}${p.sponsor ? ` · sponsor ${esc(p.sponsor.name)}` : ""}${p.feedback_count ? ` · ${p.feedback_count} feedback` : ""}`}</span></button>`).join("");
+}
+
+async function loadProtocol({ keepDraft = false } = {}) {
+  state.data = await api(`/api/protocols/${state.id}${state.viewCommit ? `?commit=${state.viewCommit}` : ""}`);
+  state.history = (await api(`/api/protocols/${state.id}/history`)).versions;
+  state.feedback = (await api(`/api/protocols/${state.id}/feedback`)).feedback;
+  if (!keepDraft) { state.draft = null; state.errors = null; }
+  render();
+}
+
+function render() {
+  const d = state.data, p = d.protocol;
+  const old = state.viewCommit;
+  $("#main").innerHTML = `
+    <div class="phead"><h2>${esc(p?.title ?? d.id)}</h2>
+      ${p ? `<span class="chip ${p.status === "active" ? "ok" : "mute"}">${esc(p.status)}</span><span class="chip info">v${esc(p.version)}</span>` : ""}
+      <span class="chip mute mono">${esc(d.revision.commit)}</span></div>
+    ${p?.sponsor ? `<div class="sponsorline"><span class="eyebrow">Pathway sponsor</span> <b>${esc(p.sponsor.name)}</b> · ${esc(p.sponsor.role)}${p.sponsor.organization ? ` · ${esc(p.sponsor.organization)}` : ""}${p.sponsor.email ? ` · <a href="mailto:${esc(p.sponsor.email)}">${esc(p.sponsor.email)}</a>` : ""}${p.sponsor.phone ? ` · ${esc(p.sponsor.phone)}` : ""}${p.sponsor.reviewed ? ` · last reviewed ${fmtDate(p.sponsor.reviewed)}` : ""}</div>` : `<div class="sponsorline muted">No named sponsor. Add a sponsor block to the file so clinicians know who stands behind this pathway.</div>`}
+    <div class="small muted">Last changed ${fmtDateTime(d.revision.date)} by ${esc(d.revision.author)}: “${esc(d.revision.message)}”</div>
+    ${p?.source ? `<div class="source">Source: ${p.source.url ? `<a href="${esc(p.source.url)}" target="_blank" rel="noopener noreferrer">${esc(p.source.name)}</a>` : esc(p.source.name)}. ${esc(p.source.note ?? "")}</div>` : ""}
+    ${old ? `<div class="flag warn" style="margin-top:10px">You are reading an earlier version (${esc(old)}). <button class="btn sec sm" data-act="current">Back to the current version</button></div>` : ""}
+    ${d.errors ? `<div class="flag crit" style="margin-top:10px"><b>This file has errors:</b><ul>${d.errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul></div>` : ""}
+    <div class="tabs" role="tablist">${["Read", "Edit", "History", "Feedback"].map((t) => `<button role="tab" data-tab="${t}" aria-selected="${t === state.tab}">${t}${t === "History" ? ` (${state.history.length})` : t === "Feedback" ? ` (${state.feedback.length})` : ""}</button>`).join("")}</div>
+    <div id="tab"></div>`;
+  ({ Read: renderRead, Edit: renderEdit, History: renderHistory, Feedback: renderFeedback })[state.tab]();
+}
+
+function renderRead() {
+  const p = state.data.protocol;
+  if (!p) { $("#tab").innerHTML = `<pre>${esc(state.data.raw)}</pre>`; return; }
+  const params = Object.entries(p.parameters);
+  $("#tab").innerHTML = `
+    <div class="card sect"><div class="eyebrow">What the agent checks</div>
+      <p class="small muted" style="margin:2px 0 10px">These rules are evaluated by code, not interpreted by the model. The same facts always give the same answer.</p>
+      ${params.length ? `<h3>Settings</h3><div class="params" style="margin-bottom:12px">${params.map(([k, v]) => `<div class="param"><label>${esc(v.label)}</label><div class="v"><span class="ro">${esc(v.value)}</span><span class="muted small">${esc(v.unit ?? "")}</span></div></div>`).join("")}</div>` : ""}
+      <h3>Alarm features: any one means refer</h3>
+      <table>${p.red_flags.map((r) => `<tr><td>${esc(r.label)}<code class="rule">${esc(r.rule)}</code></td></tr>`).join("")}</table>
+      ${p.required_data.length ? `<h3 style="margin-top:12px">Required before the protocol can be applied</h3><div class="row">${p.required_data.map((f) => `<span class="chip info">${esc(p.facts[f].label)}</span>`).join("")}</div>` : ""}
+      ${p.steps.length ? `<h3 style="margin-top:12px">Management steps</h3><table><tr><th>Phase</th><th>Step</th></tr>${p.steps.map((s) => `<tr><td>${s.phase}</td><td><b>${esc(s.title)}</b><div class="small">${esc(s.instruction)}</div>${typeof s.applies === "string" ? `<code class="rule">applies when: ${esc(s.applies)}</code>` : ""}<code class="rule">complete when: ${esc(s.complete)}</code></td></tr>`).join("")}</table>` : ""}
+      <h3 style="margin-top:12px">What a referral must contain</h3>
+      <table>${p.referral.requirements.map((r) => `<tr><td>${esc(r.label)}</td></tr>`).join("")}</table>
+    </div>
+    <div class="card md">${md(p.body)}</div>`;
+}
+
+function renderFeedback() {
+  const sp = state.data.protocol?.sponsor;
+  $("#tab").innerHTML = `<p class="small muted" style="margin-top:0">Feedback from referring clinicians${sp ? `, addressed to ${esc(sp.name)}` : ""}. The sponsor uses it to decide what to change; each change then appears under History.</p>` +
+    (state.feedback.length ? state.feedback.map((f) => `<div class="ver"><div class="vh"><b>${esc(f.from)}</b><span class="small muted">${esc(f.clinic)}</span><span class="sp"></span>
+      <span class="small muted">${fmtDateTime(f.at)} · on v${esc(f.protocol_version)} <span class="mono">(${esc(f.protocol_commit)})</span>${f.referral_id ? ` · from referral ${esc(f.referral_id)}` : ""}</span></div>
+      <div style="padding:0 12px 10px;white-space:pre-wrap">${esc(f.text)}</div></div>`).join("")
+      : `<p class="muted">No feedback yet. Clinicians can send it from the sponsor card on any AI reply in the EHR.</p>`);
+}
+
+function setParamInText(text, key, value) {
+  const re = new RegExp(`(\\n  ${key}:\\n    value: )([^\\n]*)`);
+  return re.test(text) ? text.replace(re, `$1${value}`) : text;
+}
+
+function renderEdit() {
+  if (state.viewCommit) { $("#tab").innerHTML = `<p class="muted">Go back to the current version to edit.</p>`; return; }
+  const p = state.data.protocol;
+  state.draft ??= state.data.raw;
+  const params = p ? Object.entries(p.parameters).filter(([, v]) => typeof v.value === "number") : [];
+  const dirty = state.draft !== state.data.raw;
+  $("#tab").innerHTML = `
+    ${params.length ? `<div class="sect"><h3>Settings</h3><p class="small muted" style="margin:0 0 8px">Changing a number here edits the file below.</p>
+      <div class="params">${params.map(([k, v]) => {
+        const m = new RegExp(`\\n  ${k}:\\n    value: ([^\\n]*)`).exec(state.draft);
+        const cur = m ? m[1].trim() : v.value;
+        return `<div class="param"><label for="p_${k}">${esc(v.label)}</label><div class="v"><input id="p_${k}" data-param="${k}" type="number" step="any" value="${esc(cur)}" class="${String(cur) !== String(v.value) ? "changed" : ""}"><span class="muted small">${esc(v.unit ?? "")}${String(cur) !== String(v.value) ? ` · was ${esc(v.value)}` : ""}</span></div></div>`;
+      }).join("")}</div></div>` : ""}
+    <div class="sect"><h3>Protocol file</h3>
+      <p class="small muted" style="margin:0 0 8px">The block between the --- lines holds the rules the agent checks. Everything after it is the text clinicians read. <code>{{name}}</code> inserts a setting's value.</p>
+      <textarea id="src" spellcheck="false" aria-label="Protocol file">${esc(state.draft)}</textarea></div>
+    <div id="errs">${errorsHtml()}</div>
+    <div class="savebar">
+      <label>Your name<input id="author" value="${esc(getPref("protocols.author", "Dr. Sam Okonkwo (GI)"))}"></label>
+      <label>What changed and why<input id="message" placeholder="e.g. Lower alarm age to 55 after department review"></label>
+      <button class="btn sec" data-act="validate">Check</button>
+      <button class="btn" data-act="save" ${dirty ? "" : "disabled"}>Save as new version</button>
+    </div>`;
+}
+
+function errorsHtml() {
+  if (state.errors === null) return "";
+  return state.errors.length
+    ? `<div class="flag crit"><b>Not saved. Fix these first:</b><ul style="margin:4px 0 0;padding-left:18px">${state.errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul></div>`
+    : `<div class="flag ok">No problems found.</div>`;
+}
+
+function diffHtml(diff) {
+  const lines = diff.split("\n").filter((l) => !/^(diff --git|index |--- |\+\+\+ )/.test(l));
+  return lines.map((l) => `<div class="${l.startsWith("@@") ? "hunk" : l.startsWith("+") ? "add" : l.startsWith("-") ? "del" : ""}">${esc(l) || " "}</div>`).join("");
+}
+
+async function renderHistory() {
+  const h = state.history;
+  $("#tab").innerHTML = h.map((v, i) => `<div class="ver" data-commit="${esc(v.commit)}">
+      <div class="vh"><span class="chip mute mono">${esc(v.commit)}</span><b>${esc(v.message)}</b>${i === 0 ? '<span class="chip ok">Current</span>' : ""}
+        <span class="sp"></span><span class="small muted">${esc(v.author)} · ${fmtDateTime(v.date)}</span>
+        <button class="btn sec sm" data-act="view" data-commit="${esc(v.commit)}">Read</button>
+        ${i > 0 ? `<button class="btn sec sm" data-act="restore" data-commit="${esc(v.commit)}">Restore</button>` : ""}</div>
+      <div class="diff" id="diff-${esc(v.commit)}">${i === h.length - 1 ? '<div class="hunk">First version</div>' : ""}</div></div>`).join("");
+  for (let i = 0; i < h.length - 1; i++) {
+    const { diff } = await api(`/api/protocols/${state.id}/diff?from=${h[i + 1].commit}&to=${h[i].commit}`);
+    const el = $(`#diff-${h[i].commit}`);
+    if (el) el.innerHTML = diffHtml(diff) || '<div class="hunk">No changes to this file</div>';
+  }
+}
+
+async function act(name, el) {
+  try {
+    if (name === "validate" || name === "save") {
+      const content = $("#src").value;
+      const v = await api(`/api/protocols/${state.id}/validate`, { method: "POST", body: { content } });
+      state.errors = v.valid ? [] : v.errors;
+      if (name === "save" && v.valid) {
+        const author = $("#author").value.trim(), message = $("#message").value.trim();
+        if (!message) { toast("Add a short note about what changed; it becomes the history entry."); $("#message").focus(); return; }
+        setPref("protocols.author", author);
+        const r = await api(`/api/protocols/${state.id}`, { method: "PUT", body: { content, message, author } });
+        if (!r.ok) { state.errors = r.errors; $("#errs").innerHTML = errorsHtml(); return; }
+        toast(r.unchanged ? "Nothing changed." : `Saved as version ${r.commit}. The agent uses it from the next referral.`);
+        state.tab = "History";
+        await loadList(); await loadProtocol();
+        return;
+      }
+      $("#errs").innerHTML = errorsHtml();
+    } else if (name === "view") { state.viewCommit = el.dataset.commit === state.history[0].commit ? null : el.dataset.commit; state.tab = "Read"; await loadProtocol();
+    } else if (name === "current") { state.viewCommit = null; await loadProtocol();
+    } else if (name === "restore") {
+      const r = await api(`/api/protocols/${state.id}/restore`, { method: "POST", body: { commit: el.dataset.commit, author: getPref("protocols.author", "Dr. Sam Okonkwo (GI)") } });
+      toast(r.ok ? `Restored version ${el.dataset.commit} as a new version.` : r.errors.join("; "));
+      await loadList(); await loadProtocol();
+    }
+  } catch (e) { toast(e.message); }
+}
+
+document.addEventListener("click", async (e) => {
+  const nav = e.target.closest("nav [data-id]");
+  if (nav) { state.id = nav.dataset.id; state.viewCommit = null; state.tab = "Read"; history.replaceState(null, "", `#${state.id}`); await loadList(); await loadProtocol(); return; }
+  const tab = e.target.closest("[data-tab]");
+  if (tab) { if (state.tab === "Edit" && $("#src")) state.draft = $("#src").value; state.tab = tab.dataset.tab; render(); return; }
+  const a = e.target.closest("[data-act]");
+  if (a) act(a.dataset.act, a);
+});
+document.addEventListener("input", (e) => {
+  if (e.target.id === "src") {
+    state.draft = e.target.value;
+    $('[data-act="save"]').disabled = state.draft === state.data.raw;
+  } else if (e.target.dataset?.param && e.target.value !== "") {
+    const src = $("#src");
+    src.value = state.draft = setParamInText(src.value, e.target.dataset.param, e.target.value);
+    e.target.classList.add("changed");
+    $('[data-act="save"]').disabled = state.draft === state.data.raw;
+  }
+});
+$("#resetLib").onclick = async () => {
+  if (!confirm("Discard every protocol edit and version made in this demo and go back to the original protocols?")) return;
+  try { await api("/api/reset", { method: "POST", body: { protocols: true } }); state.viewCommit = null; toast("Original protocols restored. Charts were reset too."); await loadList(); await loadProtocol(); }
+  catch (e) { toast(e.message); }
+};
+window.addEventListener("beforeunload", (e) => { if (state.draft && state.data && state.draft !== state.data.raw) e.preventDefault(); });
+
+live({ protocols: async () => { await loadList(); if (!(state.draft && state.draft !== state.data?.raw)) await loadProtocol(); } });
+await loadList();
+if (state.id) await loadProtocol();
+</script>
+</body>
+</html>

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pocket Specialist Demo</title>
+<link rel="stylesheet" href="/shared.css">
+<style>
+main{max-width:760px;margin:0 auto;padding:36px 16px}
+h1{font-size:24px;margin-bottom:6px}
+ol{padding-left:20px}
+li{margin:8px 0}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:18px 0}
+.cards .card b{display:block;font-size:15px;margin-bottom:4px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Pocket Specialist demo</h1>
+  <p class="muted">A referral filed in a mock EHR is reviewed by a live AI agent that applies specialist-authored protocols, then answers the clinician in their inbox. Synthetic patients. Not clinical guidance.</p>
+  <div id="status"></div>
+  <p><button class="btn" id="both">Open EHR and agent trace side by side</button></p>
+  <div class="cards">
+    <a class="card" href="/ehr" target="ehr"><b>EHR window</b><span class="small muted">The clinician's view: chart, referral form, inbox.</span></a>
+    <a class="card" href="/agent" target="agent"><b>Agent trace</b><span class="small muted">Every chart lookup and protocol check, as it happens.</span></a>
+    <a class="card" href="/protocols" target="protocols"><b>Protocol library</b><span class="small muted">Read, edit and version the protocols.</span></a>
+  </div>
+  <h2 style="font-size:16px">Suggested run-through</h2>
+  <ol>
+    <li><b>Elena Marquez</b> (workup complete, H. pylori positive). Send the prefilled GI referral. The agent finds no alarm features and recommends eradication therapy in primary care, choosing the regimen for her penicillin allergy.</li>
+    <li><b>Daniel Okafor</b> (workup incomplete). Send the referral. The agent cannot yet say whether referral is appropriate and lists the tests and history it needs. Reply in the thread with the missing history to see it re-evaluate.</li>
+    <li>In the <b>protocol library</b>, open the Dyspepsia pathway, choose Edit, change the alarm age from 60 to 55 and save. File a new referral for Elena Marquez (57): the same chart now produces a referral recommendation, and the History tab shows the change.</li>
+  </ol>
+</main>
+<script type="module">
+import { $, esc, api, openWindow } from "/shared.js";
+const s = await api("/api/status");
+$("#status").innerHTML = s.stub
+  ? `<div class="flag warn"><b>Test stub active.</b> No model is being called. Unset AGENT_MODE and restart to use Claude.</div>`
+  : s.credentials_configured
+    ? `<div class="flag ok">Ready. Model: <b>${esc(s.model)}</b> (effort ${esc(s.effort)}). Protocol library at <span class="mono">${esc(s.library_commit)}</span>.</div>`
+    : `<div class="flag warn"><b>No Anthropic API key found.</b> Copy <code>.env.example</code> to <code>.env</code>, add your key, and restart the server.</div>`;
+$("#both").onclick = () => {
+  const w = Math.floor(screen.availWidth * 0.58), h = screen.availHeight;
+  window.open("/ehr", "ehr", `width=${w},height=${h},left=0,top=0`);
+  window.open("/agent", "agent", `width=${screen.availWidth - w},height=${h},left=${w},top=0`);
+};
+</script>
+</body>
+</html>

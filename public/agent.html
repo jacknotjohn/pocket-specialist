@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Trace</title>
+<link rel="stylesheet" href="/shared.css">
+<style>
+body{background:#f4f3fb}
+header{position:sticky;top:0;z-index:5;background:#2a2152;color:#fff;padding:10px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header h1{font-size:16px}
+header .meta{font-size:12px;color:#cfc8f3}
+header .pill{border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700;background:#3d3273;color:#e4defc}
+header .pill.on{background:#ffd978;color:#3b2a00}
+.wrap{max-width:860px;margin:0 auto;padding:14px 16px 80px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-bottom:12px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.run{margin-bottom:22px}
+.runhead{background:#fff;border:1px solid var(--accent-line);border-radius:8px;padding:10px 12px;margin-bottom:10px}
+.runhead b{font-size:14.5px}
+.step{display:grid;grid-template-columns:26px minmax(0,1fr);gap:10px;margin-bottom:8px}
+.step .n{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:11.5px;font-weight:700;color:#fff;margin-top:8px}
+.step.ehr .n{background:#1f6fe0}.step.protocols .n{background:#6b4fe6}.step.think .n{background:#9aa3ae}.step.err .n{background:var(--crit)}.step.done .n{background:var(--ok)}
+.box{background:#fff;border:1px solid var(--line);border-radius:8px;padding:9px 12px;min-width:0}
+.step.ehr .box{border-left:3px solid #1f6fe0}.step.protocols .box{border-left:3px solid #6b4fe6}
+.box .t{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.box .t b{font-size:13.5px}
+.box .t .srv{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;font-weight:700}
+.step.ehr .srv{color:#1f6fe0}.step.protocols .srv{color:#6b4fe6}
+.box .ms{margin-left:auto;font-size:11.5px;color:var(--muted)}
+.box .sum{font-size:13px;margin-top:4px}
+.box details{margin-top:6px}
+.box summary{cursor:pointer;font-size:12px;color:var(--muted)}
+.box pre{background:#f6f7fa;border:1px solid var(--line-soft);border-radius:6px;padding:8px;max-height:320px;overflow:auto;margin-top:4px}
+.think .box{background:#fafafc;border-style:dashed;color:#3d4653;font-size:13px}
+.think .box .lbl{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:700;margin-bottom:2px}
+.think .box .body{white-space:pre-wrap}
+.outcome{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}
+.outcome .big{font-size:15px;font-weight:700}
+.kv{font-size:12.5px;margin-top:6px}
+.kv h5{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:8px 0 2px}
+.kv table td,.kv table th{padding:3px 6px;font-size:12.5px}
+.empty{color:var(--muted);text-align:center;padding:60px 20px}
+.empty b{display:block;color:var(--fg);font-size:15px;margin-bottom:4px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Agent trace</h1>
+  <span class="pill" id="state">Idle</span>
+  <span class="meta" id="meta"></span>
+  <span class="sp"></span>
+  <label class="meta"><input type="checkbox" id="follow" checked> Follow latest</label>
+</header>
+<div class="wrap">
+  <div class="legend">
+    <span><i style="background:#1f6fe0"></i>EHR server: reads the chart, sends the reply</span>
+    <span><i style="background:#6b4fe6"></i>Protocol server: finds and applies protocols (never sees the chart)</span>
+    <span><i style="background:#9aa3ae"></i>Model reasoning summary</span>
+  </div>
+  <div id="runs"></div>
+  <div class="empty" id="empty"><b>Waiting for a referral</b>File a referral in the EHR window. Each step the agent takes will appear here as it happens.</div>
+</div>
+
+<script src="/vendor/marked.js"></script>
+<script type="module">
+import { $, esc, api, live, fmtTime } from "/shared.js";
+
+const runs = new Map(); // run id -> { el, stepCount, open: { think, text }, calls: Map }
+let activeCount = 0;
+
+const chip = (cls, text) => `<span class="chip ${cls}">${esc(text)}</span>`;
+const raw = (label, data) => `<details><summary>${esc(label)}</summary><pre>${esc(typeof data === "string" ? data : JSON.stringify(data, null, 2))}</pre></details>`;
+const val = (v) => v === null || v === undefined ? "unknown" : String(v);
+
+function setState() {
+  $("#state").textContent = activeCount ? "Working" : "Idle";
+  $("#state").classList.toggle("on", activeCount > 0);
+}
+const STATIC = new URLSearchParams(location.search).has("static");
+function scroll() { if (!STATIC && $("#follow").checked) window.scrollTo({ top: document.body.scrollHeight }); }
+
+function addStep(run, cls, html) {
+  run.open = {};
+  const el = document.createElement("div");
+  el.className = `step ${cls}`;
+  const n = cls === "think" ? "" : cls === "done" ? "✓" : cls === "err" ? "!" : ++run.stepCount;
+  el.innerHTML = `<div class="n">${n}</div><div class="box">${html}</div>`;
+  run.el.append(el);
+  return el;
+}
+
+// ---- how each tool call is summarised for a clinician ----
+const INPUT = {
+  get_referral: (i) => `Referral ${esc(i.referral_id)}`,
+  get_patient_summary: () => "Demographics, allergies, problems, medications, vitals, family history",
+  get_lab_results: (i) => i.search ? `Results matching "${esc(i.search)}"` : "All results",
+  get_clinical_notes: () => "Recent visit notes",
+  search_order_catalog: (i) => i.query ? `Search: "${esc(i.query)}"` : "Full catalog",
+  find_protocols: (i) => `"${esc(i.text)}"${i.icd10?.length ? ` · codes ${esc(i.icd10.join(", "))}` : ""}`,
+  get_protocol: (i) => `Protocol ${esc(i.id)}`,
+  evaluate_protocol: (i) => `${esc(i.id)} with ${Object.keys(i.patient_facts ?? {}).length} facts from the chart`,
+  build_referral_packet: (i) => `${esc(i.id)}`,
+  send_referral_response: (i) => `Disposition: ${esc(i.disposition)}`,
+};
+
+function factsTable(facts) {
+  const rows = Object.entries(facts ?? {});
+  if (!rows.length) return "";
+  return `<details><summary>Facts the agent took from the chart (${rows.length})</summary><div class="kv"><table><tr><th>Fact</th><th>Value</th><th>Source</th></tr>
+    ${rows.map(([k, f]) => `<tr><td class="mono">${esc(k)}</td><td>${f?.value === null || f?.value === undefined ? chip("warn", "unknown") : esc(f.value)}${f?.date ? ` <span class="muted">(${esc(f.date)})</span>` : ""}</td><td class="muted">${esc(f?.source ?? "")}</td></tr>`).join("")}
+    </table></div></details>`;
+}
+
+const OUT_CLS = { REFER_NOW: "crit", NEED_DATA: "warn", MANAGE_IN_PRIMARY_CARE: "ok", RESOLVED_IN_PRIMARY_CARE: "ok", REFERRAL_APPROPRIATE: "info", REDIRECT: "info", NOT_APPLICABLE: "mute" };
+const RESULT = {
+  get_referral: (o) => `<b>${esc(o.reason)}</b> to ${esc(o.specialty)} (${esc(o.priority)}). Latest message: “${esc(o.thread?.at(-1)?.text ?? "")}”`,
+  get_patient_summary: (o) => `${esc(o.name)}, ${o.age}${esc(o.sex)}. Allergies: ${esc(o.allergies?.map((a) => a.substance).join(", "))}. ${o.medications?.length} medications, ${o.vitals?.filter((v) => v.weight_lb).length} recorded weights.`,
+  get_lab_results: (o) => o.count ? `<div class="kv"><table>${o.results.map((l) => `<tr><td>${esc(l.name)}</td><td><b>${esc(l.value)}</b> ${esc(l.unit)}</td><td class="muted">${esc(l.date)}</td></tr>`).join("")}</table></div>` : "No results on file.",
+  get_clinical_notes: (o) => o.notes?.map((n) => `${esc(n.type)}, ${esc(n.date)}`).join(" · ") || "No notes.",
+  search_order_catalog: (o) => `${o.items?.length ?? 0} orderable items found`,
+  find_protocols: (o) => `<div class="kv"><table>${(o.matches ?? []).map((m, i) => `<tr><td>${i === 0 ? chip("ok", "Best match") : chip("info", "Also relevant")}</td><td><b>${esc(m.title)}</b> <span class="muted">v${esc(m.version)} · ${esc(m.commit)}</span><div class="muted">${esc(m.why.join("; "))}</div></td></tr>`).join("")}
+      ${(o.considered_but_not_matched ?? []).map((m) => `<tr><td>${chip("mute", "Not relevant")}</td><td class="muted">${esc(m.title)}</td></tr>`).join("")}</table></div>`,
+  get_protocol: (o) => `<b>${esc(o.title)}</b> v${esc(o.version)} <span class="mono muted">${esc(o.last_change?.commit)}</span> · last changed by ${esc(o.last_change?.author)}: “${esc(o.last_change?.message)}”`,
+  evaluate_protocol: (o) => {
+    const flags = o.red_flags ?? [];
+    const st = { present: chip("crit", "Present"), absent: chip("ok", "Absent"), unknown: chip("warn", "Not established") };
+    const need = [...(o.need?.to_establish ?? []), ...(o.need?.to_order ?? [])];
+    return `<div class="outcome">${chip(OUT_CLS[o.outcome] ?? "info", o.outcome?.replaceAll("_", " "))}<span class="muted small">${esc(o.protocol?.title)} v${esc(o.protocol?.version)} · <span class="mono">${esc(o.protocol?.commit)}</span></span></div>
+      <div class="sum">${esc(o.headline)}</div>
+      ${o.protocol?.sponsor ? `<div class="small muted">Pathway sponsor: ${esc(o.protocol.sponsor.name)}, ${esc(o.protocol.sponsor.role)}</div>` : ""}
+      <div class="kv"><h5>Alarm features</h5><table>${flags.map((f) => `<tr><td>${st[f.status]}</td><td>${esc(f.label)}</td><td class="muted">${esc(f.evidence?.map((e) => `${e.fact} = ${val(e.value)}`).join(", ") || (f.missing?.length ? "needs " + f.missing.join(", ") : ""))}</td></tr>`).join("")}</table>
+      ${(o.required_data ?? []).length ? `<h5>Required investigations</h5><table>${o.required_data.map((d) => `<tr><td>${d.status === "present" ? chip("ok", "On file") : chip("warn", d.status === "stale" ? "Out of date" : "Missing")}</td><td>${esc(d.label)}</td><td class="muted">${d.value !== undefined ? esc(d.value) + " " + esc(d.unit ?? "") : ""} ${esc(d.date ?? "")}</td></tr>`).join("")}</table>` : ""}
+      ${need.length ? `<h5>Still needed</h5><table>${need.map((n) => `<tr><td>${chip(n.order ? "info" : "mute", n.order ? "Order" : "Establish")}</td><td>${esc(n.label)}</td></tr>`).join("")}</table>` : ""}
+      ${(o.actions_now ?? []).length ? `<h5>Steps to take now</h5><table>${o.actions_now.map((a) => `<tr><td><b>${esc(a.title)}</b>${a.option ? `<div>${esc(a.option.label)}</div>` : ""}</td></tr>`).join("")}</table>` : ""}
+      </div>`;
+  },
+  build_referral_packet: (o) => `${chip(o.ready ? "ok" : "warn", o.ready ? "Ready for the specialist" : "Not yet complete")}<div class="kv"><table>${(o.checklist ?? []).map((c) => `<tr><td>${chip(c.status === "met" ? "ok" : "warn", c.status === "met" ? "Included" : "Missing")}</td><td>${esc(c.label)}</td></tr>`).join("")}</table></div>`,
+  send_referral_response: (o) => `Reply delivered to the clinician's inbox, labelled as AI-generated. Referral status: <b>${esc(o.referral_status)}</b>`,
+};
+
+function onEvent(e) {
+  if (e.type === "reset") { runs.clear(); $("#runs").innerHTML = ""; $("#empty").hidden = false; activeCount = 0; setState(); return; }
+  let run = runs.get(e.run_id);
+  if (e.type === "run_started") {
+    $("#empty").hidden = true;
+    const el = document.createElement("section");
+    el.className = "run";
+    el.innerHTML = `<div class="runhead"><div class="row"><b>${esc(e.trigger)}: ${esc(e.patient.name)}, ${e.patient.age}${esc(e.patient.sex)}</b><span class="sp"></span><span class="muted small">${fmtTime(e.at)} · ${esc(e.model)}</span></div>
+      <div class="small muted">${esc(e.referral.specialty)} referral <span class="mono">${esc(e.referral_id)}</span>: ${esc(e.referral.reason)}</div></div>`;
+    $("#runs").append(el);
+    runs.set(e.run_id, { el, stepCount: 0, open: {}, calls: new Map() });
+    activeCount++; setState(); scroll();
+    return;
+  }
+  if (!run) return;
+  switch (e.type) {
+    case "thinking_delta":
+    case "text_delta": {
+      const kind = e.type === "thinking_delta" ? "think" : "text";
+      if (!run.open[kind]) {
+        const step = addStep(run, "think", `<div class="lbl">${kind === "think" ? "Reasoning summary" : "Agent note (not shown to the clinician)"}</div><div class="body"></div>`);
+        run.open = { [kind]: step.querySelector(".body") };
+      }
+      run.open[kind].textContent += e.text;
+      break;
+    }
+    case "tool_call": {
+      const step = addStep(run, e.server, `<div class="t"><span class="srv">${esc(e.server === "ehr" ? "EHR" : "Protocols")}</span><b>${esc(e.title)}</b><span class="ms"><span class="dots">running</span></span></div>
+        <div class="sum muted">${(INPUT[e.tool] ?? (() => ""))(e.input ?? {})}</div>
+        ${e.tool === "evaluate_protocol" || e.tool === "build_referral_packet" ? factsTable(e.input?.patient_facts) : ""}
+        <div class="res"></div>${raw("Raw request", e.input)}`);
+      run.calls.set(e.call_id, step);
+      break;
+    }
+    case "tool_result": {
+      const step = run.calls.get(e.call_id);
+      if (!step) break;
+      step.querySelector(".ms").textContent = `${e.ms} ms`;
+      const res = step.querySelector(".res");
+      if (!e.ok) { step.classList.add("err"); res.innerHTML = `<div class="flag crit" style="margin-top:6px">${esc(typeof e.output === "string" ? e.output : JSON.stringify(e.output))}</div>`; }
+      else {
+        let html = "";
+        try { html = (RESULT[e.tool] ?? (() => ""))(e.output ?? {}); } catch { html = ""; }
+        res.innerHTML = `<div class="sum">${html}</div>`;
+      }
+      step.querySelector(".box").insertAdjacentHTML("beforeend", raw("Raw response", e.output));
+      break;
+    }
+    case "note": addStep(run, "think", `<div class="body">${esc(e.text)}</div>`); break;
+    case "error": addStep(run, "err", `<div class="flag crit"><b>Run failed.</b> ${esc(e.message)}</div>`); break;
+    case "run_finished":
+      if (!e.failed) addStep(run, "done", `<b>Review complete</b> <span class="muted small">in ${(e.ms / 1000).toFixed(1)} s · ${run.stepCount} tool calls${e.usage?.output_tokens ? ` · ${e.usage.input_tokens.toLocaleString()} tokens in, ${e.usage.output_tokens.toLocaleString()} out` : ""}</span>`);
+      activeCount = Math.max(0, activeCount - 1); setState();
+      break;
+  }
+  scroll();
+}
+
+const status = await api("/api/status");
+$("#meta").textContent = `Model: ${status.model}${status.stub ? "" : ` · effort ${status.effort}`} · Protocol library at ${status.library_commit}`;
+if (!status.stub && !status.credentials_configured) {
+  $(".wrap").insertAdjacentHTML("afterbegin", `<div class="flag warn" style="margin-bottom:12px"><b>No Anthropic API key found.</b> Add ANTHROPIC_API_KEY to the .env file in the project folder and restart the server. Until then the AI review will fail.</div>`);
+}
+if (status.stub) {
+  $(".wrap").insertAdjacentHTML("afterbegin", `<div class="flag warn" style="margin-bottom:12px"><b>Test stub active.</b> No model is being called; a fixed script is choosing the tool calls. Unset AGENT_MODE to use Claude.</div>`);
+}
+const { events } = await api("/api/trace");
+events.forEach(onEvent);
+live({
+  agent: onEvent,
+  protocols: async () => { const s = await api("/api/status"); $("#meta").textContent = $("#meta").textContent.replace(/library at \w+/, `library at ${s.library_commit}`); },
+});
+</script>
+</body>
+</html>

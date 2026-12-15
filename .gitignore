@@ -1,0 +1,8 @@
+node_modules/
+.env
+protocol-library/
+
+# Local working files, not part of the demo
+docs/research/
+.specify/
+.claude/

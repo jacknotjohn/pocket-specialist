@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ChartView EHR</title>
+<link rel="stylesheet" href="/shared.css">
+<style>
+.topbar{background:var(--emr-bar);color:var(--emr-fg);display:flex;align-items:center;gap:18px;padding:6px 16px;font-size:13px}
+.topbar .brand{font-weight:700;color:#b3261e;letter-spacing:.02em}
+.topbar label{display:flex;align-items:center;gap:6px;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;font-weight:700;color:#3b4f66}
+.topbar select{border:1px solid #b8cde5;background:#fff;border-radius:6px;padding:3px 8px;font-size:12.5px;text-transform:none;letter-spacing:0;font-weight:500}
+.tabrow{background:var(--emr-bar2);display:flex;align-items:center;gap:8px;padding:4px 16px;border-bottom:1px solid var(--line)}
+.tabrow .tool{width:30px;height:24px;border:1px solid #b8cde5;border-radius:4px;background:#f6fafe}
+.tabrow .ptab{background:#fff;border:1px solid #b8cde5;border-bottom-color:#fff;border-radius:6px 6px 0 0;padding:4px 10px;font-size:13px;margin-bottom:-5px}
+.emr{display:grid;grid-template-columns:200px minmax(0,1fr) minmax(360px,440px);min-height:calc(100vh - 104px)}
+@media (max-width:1100px){.emr{grid-template-columns:minmax(0,1fr) minmax(320px,400px)}.side{display:none}}
+@media (max-width:760px){.emr{grid-template-columns:1fr}}
+.side{background:#f7fafd;border-right:1px solid var(--line);padding:16px 12px;font-size:12.5px;color:#2a3a4b}
+.avatar{width:72px;height:72px;border-radius:50%;background:#e5eefb;border:2px solid #b8cde5;display:grid;place-items:center;font-size:24px;color:#1960c4;margin:6px auto 10px}
+.side h2{font-size:15px;text-align:center}
+.side .sub{text-align:center;color:var(--muted);margin-bottom:12px}
+.side .blk{border-top:1px solid var(--line);padding:8px 0}
+.side .lab{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:#1e7f47;font-weight:700}
+.side .allergy{color:var(--crit);font-weight:600}
+.main{padding:10px 14px 16px;min-width:0}
+.ctabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin-bottom:12px}
+.ctabs button{background:transparent;border:1px solid transparent;border-bottom:none;border-radius:6px 6px 0 0;padding:6px 12px;font-size:13px;color:var(--muted)}
+.ctabs button[aria-selected="true"]{background:#fff;border-color:var(--line);color:var(--fg);font-weight:600;margin-bottom:-1px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+.notebody{white-space:pre-wrap;font-size:13px;border:1px solid var(--line-soft);border-radius:6px;padding:10px 12px;background:#fcfcfd;margin-top:6px}
+td.abn{color:var(--crit);font-weight:700}
+.pane{border-left:1px solid var(--line);background:#fff;padding:12px 14px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.pane h2{font-size:17px}
+.field{display:grid;gap:4px;font-size:12.5px}
+.field > span{font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);font-weight:700}
+.field input,.field select,.field textarea{border:1px solid var(--line);border-radius:6px;padding:7px 9px;background:#fff;width:100%}
+.field textarea{min-height:120px;resize:vertical}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.thread{display:flex;flex-direction:column;gap:10px}
+.msg{border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:#fff}
+.msg .who{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12.5px;margin-bottom:6px}
+.msg .who b{font-size:13px}
+.msg.provider{background:#f7fafd}
+.msg.provider .text{white-space:pre-wrap}
+.msg.ai{border-color:var(--accent-line);box-shadow:0 0 0 3px var(--accent-soft)}
+.msg.system{border-style:dashed;color:var(--muted);font-size:12.5px;padding:6px 10px}
+.aibanner{background:var(--accent-soft);border:1px solid var(--accent-line);border-radius:6px;padding:6px 9px;font-size:12px;color:#3a2a86;margin-bottom:8px}
+.based{font-size:12px;color:var(--muted);margin-top:8px;border-top:1px dashed var(--line);padding-top:6px}
+.sponsor{margin-top:10px;border:1px solid var(--line);border-left:3px solid #1e7f47;border-radius:6px;padding:9px 11px;background:#fbfdfb}
+.sprow{display:flex;gap:10px;align-items:center;margin:4px 0 6px}
+.spav{width:34px;height:34px;border-radius:50%;background:#e4f4ea;border:1px solid #bfe3cc;color:#1e7f47;display:grid;place-items:center;font-weight:700;font-size:12.5px;flex-shrink:0}
+.fbtext{width:100%;min-height:60px;border:1px solid var(--line);border-radius:6px;padding:7px 9px;resize:vertical}
+.fbsel{border:1px solid var(--line);border-radius:6px;padding:5px 8px;margin-bottom:6px;background:#fff}
+.orders{margin-top:10px;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.orders .oh{background:#f6f8fb;padding:6px 10px;font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);font-weight:700}
+.orders label{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:8px;padding:7px 10px;border-top:1px solid var(--line-soft);font-size:13px;align-items:start}
+.orders label small{display:block;color:var(--muted);font-size:12px}
+.working{border:1px dashed var(--accent-line);background:#fbfaff;border-radius:8px;padding:10px 12px;font-size:13px;color:#3a2a86}
+.working small{display:block;color:var(--muted);margin-top:2px}
+.replybox textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:6px;padding:8px 10px;resize:vertical}
+</style>
+</head>
+<body>
+<div class="topbar">
+  <span class="brand" id="brand">ChartView</span><span>Schedule</span><span>Patient Lists</span><span>In Basket</span>
+  <span class="sp"></span>
+  <label>Patient <select id="patient"></select></label>
+  <span id="provider"></span>
+</div>
+<div class="tabrow"><span class="tool"></span><span class="tool"></span><span class="tool"></span><span class="ptab" id="ptab"></span></div>
+
+<div class="emr">
+  <aside class="side" id="side"></aside>
+  <main class="main">
+    <div class="ctabs" role="tablist" id="ctabs"></div>
+    <div id="content"></div>
+  </main>
+  <section class="pane" id="pane" aria-label="Referral"></section>
+</div>
+
+<div class="demobar">
+  <span class="lab">Demo</span>
+  <button id="openAgent">Open agent trace window</button>
+  <button id="openProtocols">Open protocol library</button>
+  <button id="reset">Reset charts</button>
+  <span class="note">Synthetic patients. Not clinical guidance.</span>
+</div>
+
+<script src="/vendor/marked.js"></script>
+<script type="module">
+import { $, $$, esc, api, md, live, fmtDate, fmtDateTime, toast, openWindow } from "/shared.js";
+
+const TABS = ["Summary", "Results", "Notes", "Orders & Referrals"];
+const state = {
+  patientId: null, chart: null, tab: "Summary",
+  showForm: false, formDraft: null, replyDraft: "",
+  fbOpen: null, fbDraft: "",  // which sponsor card has its feedback box open
+  unchecked: new Set(),     // "messageId|catalogId" the provider unticked
+  running: new Map(),       // referral id -> latest activity text
+};
+const remember = (k, v) => { try { v === undefined ? null : localStorage.setItem(k, v); return localStorage.getItem(k); } catch { return null; } };
+
+async function boot() {
+  const [{ patients }, status] = await Promise.all([api("/api/patients"), api("/api/status")]);
+  $("#brand").textContent = status.clinic.ehr_name;
+  $("#provider").textContent = `${status.clinic.provider.name} · ${status.clinic.clinic}`;
+  $("#patient").innerHTML = patients.map((p) => `<option value="${esc(p.id)}">${esc(p.name)} · ${p.age}${p.sex} · ${esc(p.scenario)}</option>`).join("");
+  const saved = remember("ehr.patient");
+  state.patientId = patients.some((p) => p.id === saved) ? saved : patients[0].id;
+  $("#patient").value = state.patientId;
+  status.active_runs.forEach((id) => state.running.set(id, "Reviewing the chart"));
+  await load();
+}
+
+async function load() {
+  state.chart = await api(`/api/patients/${state.patientId}`);
+  render();
+}
+
+const currentReferral = () => state.chart.referrals.at(-1) ?? null;
+
+function render() {
+  const c = state.chart;
+  $("#ptab").textContent = `${c.name}, ${c.age} ${c.sex === "F" ? "F" : "M"}`;
+  renderSide(c); renderTabs(); renderContent(c); renderPane(c);
+}
+
+function renderSide(c) {
+  const w = c.vitals.find((v) => v.weight_lb);
+  const noAllergy = /no known/i.test(c.allergies[0]?.substance ?? "");
+  $("#side").innerHTML = `
+    <div class="avatar">${esc(c.name.split(" ").map((s) => s[0]).join(""))}</div>
+    <h2>${esc(c.name)}</h2>
+    <div class="sub">${c.age} y · ${c.sex === "F" ? "Female" : "Male"}<br>MRN ${esc(c.mrn)}</div>
+    <div class="blk"><div class="lab">Allergies</div>${c.allergies.map((a) => `<div class="${noAllergy ? "" : "allergy"}">${esc(a.substance)}${a.reaction ? ` (${esc(a.reaction)})` : ""}</div>`).join("")}</div>
+    <div class="blk"><div class="lab">PCP</div>${esc($("#provider").textContent.split(" · ")[0])}</div>
+    <div class="blk"><div class="lab">Last weight</div>${w ? `${w.weight_lb} lb <span class="muted">(${fmtDate(w.date)})</span>` : "None recorded"}</div>
+    <div class="blk"><div class="lab">Problem list</div>${c.problems.map((p) => `<div>${esc(p.name)}</div>`).join("")}</div>`;
+}
+
+function renderTabs() {
+  const pending = state.chart.orders.length + state.chart.referrals.length;
+  $("#ctabs").innerHTML = TABS.map((t) =>
+    `<button role="tab" aria-selected="${t === state.tab}" data-tab="${esc(t)}">${esc(t)}${t.startsWith("Orders") && pending ? ` (${pending})` : ""}</button>`).join("");
+}
+
+function renderContent(c) {
+  const el = $("#content");
+  if (state.tab === "Summary") {
+    el.innerHTML = `<div class="grid2">
+      <div class="card"><h3>Problem list</h3><table><tr><th>Problem</th><th>ICD-10</th><th>Since</th></tr>
+        ${c.problems.map((p) => `<tr><td>${esc(p.name)}</td><td class="mono">${esc(p.icd10)}</td><td>${fmtDate(p.onset)}</td></tr>`).join("")}</table></div>
+      <div class="card"><h3>Medications</h3><table><tr><th>Medication</th><th>Directions</th><th>Source</th></tr>
+        ${c.medications.map((m) => `<tr><td>${esc(m.name)}</td><td>${esc(m.sig)}</td><td>${esc(m.source)}</td></tr>`).join("")}</table></div>
+      <div class="card"><h3>Vitals</h3><table><tr><th>Date</th><th>Weight</th><th>BP</th><th>HR</th></tr>
+        ${c.vitals.map((v) => `<tr><td>${fmtDate(v.date)}</td><td>${v.weight_lb ? v.weight_lb + " lb" : '<span class="muted">Not recorded</span>'}</td><td>${esc(v.bp ?? "")}</td><td>${v.hr ?? ""}</td></tr>`).join("")}</table></div>
+      <div class="card"><h3>Family and social history</h3><ul style="margin:0;padding-left:18px">${c.family_history.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
+        <p class="small" style="margin:8px 0 0">${esc(c.social_history)}</p></div>
+    </div>`;
+  } else if (state.tab === "Results") {
+    const labs = [...c.labs].sort((a, b) => b.date.localeCompare(a.date));
+    el.innerHTML = `<div class="card"><h3>Lab results</h3><table><tr><th>Date</th><th>Test</th><th>Result</th><th>Reference</th></tr>
+      ${labs.map((l) => `<tr><td>${fmtDate(l.date)}</td><td>${esc(l.name)}</td><td class="${l.flag ? "abn" : ""}">${esc(l.value)} ${esc(l.unit)}${l.flag ? " ▲" : ""}</td><td class="muted">${esc(l.ref)}</td></tr>`).join("")}
+      </table>${labs.length ? "" : '<p class="muted">No results on file.</p>'}</div>`;
+  } else if (state.tab === "Notes") {
+    el.innerHTML = c.notes.map((n) => `<div class="card" style="margin-bottom:12px"><h3>${esc(n.type)} <span class="muted small" style="font-weight:400">· ${fmtDate(n.date)} · ${esc(n.author)}</span></h3><div class="notebody">${esc(n.text)}</div></div>`).join("");
+  } else {
+    el.innerHTML = `<div class="card" style="margin-bottom:12px"><h3>Orders</h3>
+      ${c.orders.length ? `<table><tr><th>Order</th><th>Type</th><th>Status</th><th>Origin</th></tr>${c.orders.map((o) =>
+        `<tr><td>${esc(o.label)}${o.detail ? `<div class="muted small">${esc(o.detail)}</div>` : ""}${o.prep ? `<div class="muted small">Prep: ${esc(o.prep)}</div>` : ""}${o.note ? `<div class="small">${esc(o.note)}</div>` : ""}</td><td>${esc(o.type)}</td><td><span class="chip info">${esc(o.status)}</span></td><td class="muted small">${esc(o.origin)}</td></tr>`).join("")}</table>`
+        : '<p class="muted" style="margin:0">No open orders.</p>'}</div>
+      <div class="card"><h3>Referrals</h3>
+      ${c.referrals.length ? `<table><tr><th>Referral</th><th>Specialty</th><th>Reason</th><th>Status</th></tr>${c.referrals.map((r) =>
+        `<tr><td class="mono">${esc(r.id)}</td><td>${esc(r.specialty)} · ${esc(r.priority)}</td><td>${esc(r.reason)}</td><td>${statusChip(r.status)}</td></tr>`).join("")}</table>`
+        : '<p class="muted" style="margin:0">No referrals. Use the panel on the right to file one.</p>'}</div>`;
+  }
+}
+
+function statusChip(s) {
+  const cls = /urgent/i.test(s) ? "crit" : /Under AI review/i.test(s) ? "ai" : /hold|more information/i.test(s) ? "warn" : /Sent|appropriate/i.test(s) ? "info" : /manage/i.test(s) ? "ok" : "mute";
+  return `<span class="chip ${cls}">${esc(s)}</span>`;
+}
+
+function renderPane(c) {
+  const ref = currentReferral();
+  const pane = $("#pane");
+  const active = document.activeElement?.id;
+  const sel = active === "reply" || active === "fb_text" ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
+  pane.innerHTML = !ref || state.showForm ? formHtml(c, ref) : threadHtml(c, ref);
+  if (active && $("#" + active, pane)) {
+    const el = $("#" + active, pane);
+    el.focus();
+    if (sel) el.setSelectionRange(...sel);
+  }
+}
+
+function formHtml(c, ref) {
+  const d = state.formDraft ??= { ...(c.referral_defaults ?? { specialty: "Gastroenterology", priority: "Routine", icd10: "", reason: "", message: "" }) };
+  return `<div class="row"><h2>New referral</h2><span class="sp"></span>${ref ? '<button class="btn ghost sm" data-act="cancelForm">Back to conversation</button>' : ""}</div>
+    <div class="two">
+      <label class="field"><span>Refer to</span><select id="f_specialty">${["Gastroenterology", "Cardiology", "Dermatology", "Endocrinology"].map((s) => `<option ${s === d.specialty ? "selected" : ""}>${s}</option>`).join("")}</select></label>
+      <label class="field"><span>Priority</span><select id="f_priority">${["Routine", "Urgent"].map((s) => `<option ${s === d.priority ? "selected" : ""}>${s}</option>`).join("")}</select></label>
+    </div>
+    <div class="two">
+      <label class="field"><span>Diagnosis (ICD-10)</span><input id="f_icd10" value="${esc(d.icd10)}"></label>
+      <label class="field"><span>Reason for referral</span><input id="f_reason" value="${esc(d.reason)}"></label>
+    </div>
+    <label class="field"><span>Message to the specialist</span><textarea id="f_message">${esc(d.message)}</textarea></label>
+    <div class="row"><button class="btn" data-act="sendReferral">Sign and send referral</button>
+      <span class="small muted">Referrals to this service are first reviewed by an AI assistant using the service's protocols.</span></div>`;
+}
+
+function threadHtml(c, ref) {
+  const lastAi = [...ref.thread].reverse().find((m) => m.from.kind === "ai");
+  const decided = /^(On hold|Sent|Cancelled)/.test(ref.status);
+  const busy = state.running.get(ref.id);
+  return `<div class="row"><h2>Referral to ${esc(ref.specialty)}</h2><span class="sp"></span><button class="btn sec sm" data-act="newReferral">New referral</button></div>
+    <div class="row small"><span class="mono">${esc(ref.id)}</span> · ${esc(ref.priority)} · ${esc(ref.reason)} <span class="sp"></span>${statusChip(ref.status)}</div>
+    <div class="thread">
+      ${ref.thread.map((m) => messageHtml(ref, m, m === lastAi && !decided)).join("")}
+      ${busy ? `<div class="working" role="status"><b>AI specialist assistant is reviewing this referral<span class="dots"></span></b><small>${esc(busy)}</small></div>` : ""}
+    </div>
+    <div class="replybox">
+      <textarea id="reply" placeholder="Reply with more information or a question, e.g. &quot;No dysphagia or black stools. Weight today 198 lb.&quot;">${esc(state.replyDraft)}</textarea>
+      <div class="row" style="margin-top:6px"><button class="btn sm" data-act="reply" ${busy ? "disabled" : ""}>Send reply</button>
+      <span class="small muted">Replies are answered by the AI assistant.</span></div>
+    </div>`;
+}
+
+function messageHtml(ref, m, showDecision) {
+  if (m.from.kind === "system") return `<div class="msg system">${esc(m.text)} <span class="muted">· ${fmtDateTime(m.at)}</span></div>`;
+  if (m.from.kind === "provider") {
+    return `<div class="msg provider"><div class="who"><b>${esc(m.from.name)}</b><span class="muted">${fmtDateTime(m.at)}</span></div><div class="text">${esc(m.text)}</div></div>`;
+  }
+  const flag = { manage_in_primary_care: "ok", hold_pending_workup: "warn", send_referral: "info", send_referral_urgent: "crit", information_only: "info" }[m.disposition] ?? "info";
+  const open = (m.proposed_orders ?? []).filter((o) => o.status === "proposed");
+  const orders = (m.proposed_orders ?? []).length ? `<div class="orders"><div class="oh">Suggested orders (nothing is ordered until you accept)</div>
+      ${m.proposed_orders.map((o) => `<label>
+        <input type="checkbox" data-order="${esc(m.id)}|${esc(o.catalog_id)}" ${o.status === "placed" ? "checked disabled" : state.unchecked.has(`${m.id}|${o.catalog_id}`) ? "" : "checked"}>
+        <span>${esc(o.label)}${o.detail ? `<small>${esc(o.detail)}</small>` : ""}${o.prep ? `<small>Prep: ${esc(o.prep)}</small>` : ""}${o.note ? `<small>${esc(o.note)}</small>` : ""}</span>
+        <span class="chip ${o.status === "placed" ? "ok" : "mute"}">${o.status === "placed" ? "Ordered" : esc(o.type)}</span></label>`).join("")}
+      ${open.length ? `<div style="padding:8px 10px;border-top:1px solid var(--line-soft)"><button class="btn sm" data-act="placeOrders" data-msg="${esc(m.id)}">Place selected orders</button></div>` : ""}</div>` : "";
+  const urgent = m.disposition === "send_referral_urgent";
+  const sendPath = m.disposition === "send_referral" || urgent;
+  const decision = showDecision && m.disposition !== "information_only" ? `<div class="row" style="margin-top:10px">
+      ${sendPath
+        ? `<button class="btn sm" data-act="decide" data-decision="${urgent ? "send_urgent" : "send"}">${urgent ? "Send referral as urgent" : "Send referral to specialist"}</button>
+           <button class="btn sec sm" data-act="decide" data-decision="hold">Hold referral</button>`
+        : `<button class="btn sm" data-act="decide" data-decision="hold">Hold referral and manage in primary care</button>
+           <button class="btn sec sm" data-act="decide" data-decision="send">Send to specialist anyway</button>`}
+    </div>` : "";
+  const based = sponsorHtml(ref, m);
+  return `<div class="msg ai">
+    <div class="who"><span class="chip ai">AI-generated</span><b>${esc(m.from.name)}</b><span class="muted">${fmtDateTime(m.at)}</span></div>
+    <div class="aibanner">Written by an AI assistant applying the specialty's protocols to this chart. Not reviewed by a specialist physician. You remain responsible for the clinical decision.</div>
+    <div class="md">${md(m.text)}</div>
+    ${m.disposition_label ? `<div class="flag ${flag}" style="margin-top:10px"><b>Recommendation:</b> ${esc(m.disposition_label)}</div>` : ""}
+    ${based}${orders}${decision}</div>`;
+}
+
+// Who stands behind the pathway(s) a reply relied on. Pathways sharing a sponsor share one card.
+function sponsorHtml(ref, m) {
+  const used = m.protocols_used ?? [];
+  if (!used.length) return "";
+  const link = (p) => `<a href="/protocols#${esc(p.id)}" target="protocols">${esc(p.title)}</a> v${esc(p.version)} <span class="mono">(${esc(p.commit)})</span>`;
+  const groups = new Map();
+  for (const p of used) {
+    const key = p.sponsor?.name ?? "";
+    if (!groups.has(key)) groups.set(key, { sponsor: p.sponsor, items: [] });
+    groups.get(key).items.push(p);
+  }
+  return [...groups.values()].map(({ sponsor: sp, items }) => {
+    if (!sp) return `<div class="based">Based on: ${items.map(link).join("; ")}. No named sponsor.</div>`;
+    const key = `${m.id}|${sp.name}`;
+    const open = state.fbOpen === key;
+    const full = sp.name.split(",")[0];
+    const first = `Dr. ${full.split(" ").at(-1)}`;
+    return `<div class="sponsor">
+      <div class="eyebrow">Pathway sponsor</div>
+      <div class="sprow"><div class="spav">${esc(full.split(" ").map((x) => x[0]).join(""))}</div>
+        <div><b>${esc(sp.name)}</b><div class="small muted">${esc(sp.role)}${sp.organization ? ` · ${esc(sp.organization)}` : ""}</div></div></div>
+      <div class="small">Approved and maintains ${items.map(link).join(" and ")}${sp.reviewed ? `, last reviewed ${fmtDate(sp.reviewed)}` : ""}. Revises ${items.length > 1 ? "them" : "it"} from colleagues' feedback. <b>Has not reviewed this patient or this reply.</b></div>
+      <div class="row small" style="margin-top:6px">
+        ${sp.email ? `<a class="btn sec sm" href="mailto:${esc(sp.email)}?subject=${encodeURIComponent(`Question about the ${items[0].title} (${ref.id})`)}">Contact ${esc(first)}</a>` : ""}
+        ${sp.phone ? `<span class="muted">${esc(sp.phone)}</span>` : ""}
+        <button class="btn sec sm" data-act="fbOpen" data-key="${esc(key)}">${open ? "Cancel" : "Send feedback on this pathway"}</button></div>
+      ${open ? `<div style="margin-top:8px">
+        ${items.length > 1 ? `<select id="fb_protocol" class="fbsel">${items.map((p) => `<option value="${esc(p.id)}">${esc(p.title)}</option>`).join("")}</select>` : `<input type="hidden" id="fb_protocol" value="${esc(items[0].id)}">`}
+        <textarea id="fb_text" class="fbtext" placeholder="What should ${esc(first)} know? e.g. the age threshold feels too high for our patient population.">${esc(state.fbDraft)}</textarea>
+        <button class="btn sm" data-act="fbSend" style="margin-top:6px">Send to ${esc(first)}</button></div>` : ""}
+    </div>`;
+  }).join("");
+}
+
+// ---- actions ----
+async function act(name, el) {
+  const ref = currentReferral();
+  try {
+    if (name === "sendReferral") {
+      const body = Object.fromEntries(["specialty", "priority", "icd10", "reason", "message"].map((k) => [k, $("#f_" + k).value]));
+      await api(`/api/patients/${state.patientId}/referrals`, { method: "POST", body });
+      state.showForm = false; state.formDraft = null; state.replyDraft = "";
+      toast("Referral sent. The AI assistant is reviewing it.");
+      await load();
+    } else if (name === "newReferral") { state.showForm = true; state.formDraft = null; renderPane(state.chart);
+    } else if (name === "cancelForm") { state.showForm = false; renderPane(state.chart);
+    } else if (name === "reply") {
+      const text = $("#reply").value.trim();
+      if (!text) return toast("Type a reply first.");
+      state.replyDraft = "";
+      await api(`/api/referrals/${ref.id}/reply`, { method: "POST", body: { text } });
+      await load();
+    } else if (name === "placeOrders") {
+      const ids = $$(`input[data-order^="${CSS.escape(el.dataset.msg)}|"]`).filter((i) => i.checked && !i.disabled).map((i) => i.dataset.order.split("|")[1]);
+      if (!ids.length) return toast("No orders selected.");
+      const { placed } = await api(`/api/referrals/${ref.id}/orders`, { method: "POST", body: { message_id: el.dataset.msg, catalog_ids: ids } });
+      toast(`${placed.length} order${placed.length === 1 ? "" : "s"} placed. See the Orders & Referrals tab.`);
+      await load();
+    } else if (name === "fbOpen") {
+      state.fbOpen = state.fbOpen === el.dataset.key ? null : el.dataset.key; state.fbDraft = ""; renderPane(state.chart);
+      $("#fb_text")?.focus();
+    } else if (name === "fbSend") {
+      const text = $("#fb_text").value.trim();
+      if (!text) return toast("Type your feedback first.");
+      const sent = await api(`/api/protocols/${$("#fb_protocol").value}/feedback`, { method: "POST", body: { text, referral_id: ref.id } });
+      state.fbOpen = null; state.fbDraft = "";
+      toast(`Feedback sent to ${sent.to}.`);
+      await load();
+    } else if (name === "decide") {
+      await api(`/api/referrals/${ref.id}/decision`, { method: "POST", body: { decision: el.dataset.decision } });
+      await load();
+    }
+  } catch (e) { toast(e.message); }
+}
+
+document.addEventListener("click", (e) => {
+  const tab = e.target.closest("[data-tab]");
+  if (tab) { state.tab = tab.dataset.tab; renderTabs(); renderContent(state.chart); return; }
+  const a = e.target.closest("[data-act]");
+  if (a) act(a.dataset.act, a);
+});
+document.addEventListener("input", (e) => {
+  if (e.target.id === "reply") state.replyDraft = e.target.value;
+  if (e.target.id === "fb_text") state.fbDraft = e.target.value;
+  if (e.target.id?.startsWith("f_") && state.formDraft) state.formDraft[e.target.id.slice(2)] = e.target.value;
+  if (e.target.dataset?.order) e.target.checked ? state.unchecked.delete(e.target.dataset.order) : state.unchecked.add(e.target.dataset.order);
+});
+$("#patient").addEventListener("change", (e) => {
+  state.patientId = e.target.value; remember("ehr.patient", state.patientId);
+  state.showForm = false; state.formDraft = null; state.replyDraft = ""; state.tab = "Summary";
+  load();
+});
+$("#openAgent").onclick = () => openWindow("/agent", "agent", 780);
+$("#openProtocols").onclick = () => window.open("/protocols", "protocols");
+$("#reset").onclick = async () => {
+  try { await api("/api/reset", { method: "POST", body: {} }); state.showForm = false; state.formDraft = null; state.running.clear(); toast("Charts reset. Protocol edits were kept."); await load(); }
+  catch (e) { toast(e.message); }
+};
+
+const ACTIVITY = {
+  get_referral: "Reading the referral", get_patient_summary: "Reading the patient summary", get_lab_results: "Reading lab results",
+  get_clinical_notes: "Reading visit notes", search_order_catalog: "Looking up orders", find_protocols: "Finding the relevant protocol",
+  get_protocol: "Reading the protocol", evaluate_protocol: "Applying the protocol to this patient", build_referral_packet: "Checking referral completeness",
+  send_referral_response: "Writing the reply",
+};
+live({
+  ehr: (e) => { if (e.type === "reset" || e.patient_id === state.patientId) load(); },
+  agent: (e) => {
+    if (e.type === "run_started") state.running.set(e.referral_id, "Starting the review");
+    else if (e.type === "tool_call") state.running.set(e.referral_id, ACTIVITY[e.tool] ?? "Working");
+    else if (e.type === "run_finished") state.running.delete(e.referral_id);
+    else return;
+    if (state.chart && currentReferral()?.id === e.referral_id && !state.showForm) renderPane(state.chart);
+  },
+});
+
+boot().catch((e) => { document.body.insertAdjacentHTML("afterbegin", `<div class="flag crit" style="margin:12px">${esc(e.message)}</div>`); });
+</script>
+</body>
+</html>
